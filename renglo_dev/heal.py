@@ -16,6 +16,8 @@ from renglo_dev.configgen import (
     BACKEND_PLACEHOLDERS,
     CONSOLE_PLACEHOLDERS,
     ConfigReport,
+    backend_placeholder_keys,
+    console_placeholder_keys,
     ensure_local_config,
     placeholder_keys,
 )
@@ -214,7 +216,12 @@ def doctor(workspace: Path, root: Path, state: dict) -> int:
             print(f"  missing  {path}")
             missing_core = True
             continue
-        found = placeholder_keys(path.read_text(encoding="utf-8"), keys)
+        text = path.read_text(encoding="utf-8")
+        if label == "env_config.py":
+            keys = backend_placeholder_keys(text)
+        else:
+            keys = console_placeholder_keys(text)
+        found = placeholder_keys(text, keys)
         if found:
             print(f"  {label}  {path}")
             print(f"    placeholders: {', '.join(found)}")

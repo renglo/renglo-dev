@@ -55,6 +55,19 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("SECRET_KEY", report.placeholders[str(api / "env_config.py")])
             self.assertIn("BASE_URL", report.placeholders[str(api / "env_config.py")])
 
+    def test_azure_placeholders_skip_cognito(self):
+        from renglo_dev.configgen import backend_placeholder_keys, console_placeholder_keys, placeholder_keys
+
+        api = "CLOUD = 'azure'\nBASE_URL = ''\nENTRA_TENANT_ID = ''\nCOGNITO_REGION = ''\n"
+        console = "VITE_CLOUD=azure\nVITE_ENTRA_CLIENT_ID=\nVITE_COGNITO_REGION=\n"
+        api_keys = placeholder_keys(api, backend_placeholder_keys(api))
+        console_keys = placeholder_keys(console, console_placeholder_keys(console))
+        self.assertIn("ENTRA_TENANT_ID", api_keys)
+        self.assertIn("BASE_URL", api_keys)
+        self.assertNotIn("COGNITO_REGION", api_keys)
+        self.assertIn("VITE_ENTRA_CLIENT_ID", console_keys)
+        self.assertNotIn("VITE_COGNITO_REGION", console_keys)
+
 
 def _assignments(text: str) -> dict[str, str]:
     values = {}

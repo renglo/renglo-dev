@@ -39,6 +39,17 @@ CONSOLE_PLACEHOLDERS = (
     "VITE_COGNITO_APP_CLIENT_ID",
 )
 
+ENTRA_BACKEND_PLACEHOLDERS = (
+    "ENTRA_TENANT_ID",
+    "ENTRA_CLIENT_ID",
+    "ENTRA_CLIENT_SECRET",
+)
+
+ENTRA_CONSOLE_PLACEHOLDERS = (
+    "VITE_ENTRA_TENANT_ID",
+    "VITE_ENTRA_CLIENT_ID",
+)
+
 _PLACEHOLDER_VALUES = {"", "x", "noreply@your-app-domain.com"}
 _ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 
@@ -86,13 +97,15 @@ def ensure_local_config(
     )
 
     if api_config.is_file():
+        api_text = api_config.read_text(encoding="utf-8")
         report.placeholders[str(api_config)] = placeholder_keys(
-            api_config.read_text(encoding="utf-8"),
-            BACKEND_PLACEHOLDERS,
+            api_text,
+            backend_placeholder_keys(api_text),
         )
     if console_env.is_file():
-        keys = placeholder_keys(console_env.read_text(encoding="utf-8"), CONSOLE_PLACEHOLDERS)
-        wl = _assignments(console_env.read_text(encoding="utf-8")).get("VITE_WL_PACKAGE", "")
+        console_text = console_env.read_text(encoding="utf-8")
+        keys = placeholder_keys(console_text, console_placeholder_keys(console_text))
+        wl = _assignments(console_text).get("VITE_WL_PACKAGE", "")
         if wl in {"", "@tenant/wl"}:
             keys.append("VITE_WL_PACKAGE")
         report.placeholders[str(console_env)] = keys
@@ -124,6 +137,7 @@ def render_env_config(*, wl_name: str, region: str, wss: bool) -> str:
             "# Local scheduler (dev/ebe). Cloud EventBridge stays on.",
             "EVENTBRIDGE_EMULATOR_URL = 'http://127.0.0.1:5056'",
             "",
+            "# Blank table names are {WL_NAME}_entities, {WL_NAME}_data, and the other suffixes.",
             "DYNAMODB_ENTITY_TABLE = ''",
             "DYNAMODB_BLUEPRINT_TABLE = ''",
             "DYNAMODB_RINGDATA_TABLE = ''",
@@ -142,6 +156,11 @@ def render_env_config(*, wl_name: str, region: str, wss: bool) -> str:
             "COGNITO_USERPOOL_ID = 'x'",
             "COGNITO_APP_CLIENT_ID = 'x'",
             "COGNITO_CHECK_TOKEN_EXPIRATION = True",
+            "",
+            "CLOUD = 'aws'",
+            "ENTRA_TENANT_ID = ''",
+            "ENTRA_CLIENT_ID = ''",
+            "ENTRA_CLIENT_SECRET = ''",
             "",
             "PREVIEW_LAYER = 2",
             "",
@@ -177,9 +196,17 @@ def render_console_env(*, wl_npm: str, wss: bool) -> str:
             "# A later run leaves this file untouched.",
             "VITE_API_URL='http://127.0.0.1:5001'",
             f"VITE_WEBSOCKET_URL={_py(websocket)}",
+            "VITE_CLOUD='aws'",
             "VITE_COGNITO_REGION=''",
             "VITE_COGNITO_USERPOOL_ID=''",
             "VITE_COGNITO_APP_CLIENT_ID=''",
+            "VITE_ENTRA_TENANT_ID=''",
+            "VITE_ENTRA_CLIENT_ID=''",
+            "# Optional: sign-in host and scope (derived from tenant + client id when blank)",
+            "VITE_ENTRA_AUTHORITY=''",
+            "VITE_ENTRA_API_SCOPE=''",
+            "VITE_ENTRA_IDP_GOOGLE=''",
+            "VITE_ENTRA_IDP_OKTA=''",
             "VITE_GOOGLE_MAPS_API_KEY=''",
             "VITE_DEV_MODE=true",
             f"VITE_WL_PACKAGE={_py(wl_npm)}",
@@ -199,6 +226,24 @@ def render_launcher(*, profile: str, region: str, config_path: Path) -> str:
             "",
         ]
     )
+
+
+def backend_placeholder_keys(text: str) -> tuple[str, ...]:
+    """Cognito keys when CLOUD is aws. Entra keys when CLOUD is azure."""
+    cloud = _assignments(text).get("CLOUD", "aws").strip().lower() or "aws"
+    if cloud == "azure":
+        kept = tuple(key for key in BACKEND_PLACEHOLDERS if not key.startswith("COGNITO_"))
+        return kept + ENTRA_BACKEND_PLACEHOLDERS
+    return BACKEND_PLACEHOLDERS
+
+
+def console_placeholder_keys(text: str) -> tuple[str, ...]:
+    """Cognito keys when VITE_CLOUD is aws. Entra keys when it is azure."""
+    cloud = _assignments(text).get("VITE_CLOUD", "aws").strip().lower() or "aws"
+    if cloud == "azure":
+        kept = tuple(key for key in CONSOLE_PLACEHOLDERS if "COGNITO" not in key)
+        return kept + ENTRA_CONSOLE_PLACEHOLDERS
+    return CONSOLE_PLACEHOLDERS
 
 
 def placeholder_keys(text: str, keys: tuple[str, ...]) -> list[str]:
