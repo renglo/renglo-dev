@@ -433,9 +433,8 @@ def install_console(workspace: Path, root: Path, *, refresh: bool) -> bool:
     package = console / "package.json"
     if not package.is_file():
         return False
-    source = console / "package-lock.json"
-    if not source.is_file():
-        source = package
+    lock = console / "package-lock.json"
+    source = lock if lock.is_file() else package
     stamp = root / ".run" / "npm.sha256"
     if (console / "node_modules").is_dir() and not refresh and _stamp_matches(stamp, source):
         print("npm      console (up to date)")
@@ -443,7 +442,12 @@ def install_console(workspace: Path, root: Path, *, refresh: bool) -> bool:
     print("npm      console")
     env = os.environ.copy()
     env["npm_config_registry"] = NPM_REGISTRY
+    before = lock.read_bytes() if lock.is_file() else None
     code = _run(["npm", "install", "--registry", NPM_REGISTRY], env=env, cwd=console)
+    # npm rewrites the lockfile when its version lags package.json.
+    # Put the committed bytes back so a local launch does not become a console commit.
+    if before is not None and _should_restore_lockfile(before, lock, failed=code != 0):
+        lock.write_bytes(before)
     if code != 0:
         return False
     _write_stamp(stamp, source)
@@ -502,6 +506,37 @@ def _pypi_env(root: Path) -> dict[str, str]:
 def _run(command: list[str], *, env: dict[str, str], cwd: Path | None = None) -> int:
     result = subprocess.run(command, env=env, cwd=cwd)
     return result.returncode
+
+
+def _should_restore_lockfile(before: bytes, lock: Path, *, failed: bool) -> bool:
+    if failed or not lock.is_file():
+        return True
+    return _only_root_version_changed(before, lock.read_bytes())
+
+
+def _only_root_version_changed(before: bytes, after: bytes) -> bool:
+    """True when the lockfile diff is only the package's own version."""
+    if before == after:
+        return False
+    try:
+        old = json.loads(before)
+        new = json.loads(after)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    return _without_root_version(old) == _without_root_version(new)
+
+
+def _without_root_version(tree: dict) -> dict:
+    copy = json.loads(json.dumps(tree))
+    copy.pop("version", None)
+    packages = copy.get("packages")
+    if isinstance(packages, dict):
+        root = packages.get("")
+        if isinstance(root, dict):
+            root.pop("version", None)
+    return copy
 
 
 def _stamp_matches(stamp: Path, source: Path) -> bool:

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from renglo_dev.heal import heal
+from renglo_dev.heal import _only_root_version_changed, heal
 
 
 BOM = """
@@ -62,6 +62,22 @@ class HealTests(unittest.TestCase):
             self.assertEqual(config.read_text(encoding="utf-8"), first)
             self.assertEqual(report_again.wrote, [])
             self.assertEqual(head.read_text(encoding="utf-8"), "ref: refs/heads/feature/stay\n")
+
+
+class LockfileVersionTests(unittest.TestCase):
+    def test_version_only_rewrite_is_not_a_dependency_change(self):
+        before = b'{"name":"@renglo/console","version":"0.0.24","packages":{"":{"version":"0.0.24","dependencies":{"vite":"^6.0.0"}}}}'
+        after = b'{"name":"@renglo/console","version":"0.0.25","packages":{"":{"version":"0.0.25","dependencies":{"vite":"^6.0.0"}}}}'
+        self.assertTrue(_only_root_version_changed(before, after))
+
+    def test_dependency_edit_is_kept(self):
+        before = b'{"version":"0.0.24","packages":{"":{"version":"0.0.24","dependencies":{"vite":"^6.0.0"}}}}'
+        after = b'{"version":"0.0.25","packages":{"":{"version":"0.0.25","dependencies":{"vite":"^7.0.0"}}}}'
+        self.assertFalse(_only_root_version_changed(before, after))
+
+    def test_identical_bytes_are_left_alone(self):
+        body = b'{"version":"0.0.25","packages":{"":{"version":"0.0.25"}}}'
+        self.assertFalse(_only_root_version_changed(body, body))
 
 
 if __name__ == "__main__":
