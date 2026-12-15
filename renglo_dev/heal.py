@@ -443,7 +443,8 @@ def install_console(workspace: Path, root: Path, *, refresh: bool) -> bool:
     env = os.environ.copy()
     env["npm_config_registry"] = NPM_REGISTRY
     before = lock.read_bytes() if lock.is_file() else None
-    code = _run(["npm", "install", "--registry", NPM_REGISTRY], env=env, cwd=console)
+    npm = "npm.cmd" if is_windows() else "npm"
+    code = _run([npm, "install", "--registry", NPM_REGISTRY], env=env, cwd=console)
     # npm rewrites the lockfile when its version lags package.json.
     # Put the committed bytes back so a local launch does not become a console commit.
     if before is not None and _should_restore_lockfile(before, lock, failed=code != 0):
